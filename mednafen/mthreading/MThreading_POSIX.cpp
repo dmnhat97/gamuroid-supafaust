@@ -1,3 +1,6 @@
+/* Modified by dmnhat97 for Gamuroid, 2026-12-13 (GAMUROID_SNES_v1): the timed wait uses pthread_cond_timedwait()
+** below Android API 28.
+** See README.md, "What is different from upstream". */
 /******************************************************************************/
 /* Mednafen - Multi-system Emulator                                           */
 /******************************************************************************/
@@ -29,7 +32,9 @@
 //
 //
 //
-#if defined(__ANDROID__)
+// GAMUROID_SNES_v1: pthread_cond_timedwait_monotonic_np needs API 28. Below it, the generic path does the same wait:
+// CreateCond() already puts the condition on CLOCK_MONOTONIC (API 21).
+#if defined(__ANDROID__) && __ANDROID_API__ >= 28
  #define MDFN_USE_COND_TIMEDWAIT_MONOTONIC_NP
 #elif defined(__SWITCH__) || defined(HAVE_LIBNX)
  /* libnx pthread lacks a reliable CLOCK_MONOTONIC cond clock; use realtime. */

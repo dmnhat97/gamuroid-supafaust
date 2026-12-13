@@ -10,3 +10,4 @@
 *.nacp
 *.pfs0
 dist/
+out/

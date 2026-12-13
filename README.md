@@ -1,41 +1,70 @@
-# Supafaust
+# Supafaust for Gamuroid (Android)
 
-This is Supafaust, the libretro port of Mednafen's experimental snes_faust
-module, a faster eventual replacement for its old bsnes-based snes module
-(which forms the basis of the [Beetle
-bSNES](https://www.github.com/libretro/beetle-bsnes-libretro) core). It's
-particularly suitable for low-end devices, such as multicore ARM Cortex
-A7,A9,A15,A53 Linux platforms.
+The Super Nintendo core shipped in the **Gamuroid** Android app. This repository holds the complete source of that
+core, including the script that builds it.
 
-If you run into any problems with it, please don't bother upstream. Go to the
-[libretro forums](https://forums.libretro.com) and we'll try to help you as
-best we can.
+It is a modified copy of [libretro/supafaust](https://github.com/libretro/supafaust), the libretro port of
+`snes_faust`, the fast SNES module of [Mednafen](https://mednafen.github.io) by the Mednafen Team. All credit for the
+emulator goes to them. The changes here are small and only make it behave inside Gamuroid.
 
-Many thanks to the author(s) for working on this emulator :)
+This project is not affiliated with Mednafen, libretro or Nintendo. Please report problems found here to this
+repository, not to Mednafen or libretro. No game is included, and none can be provided.
 
-Minimum recommended CPU is a dual-core CPU, running at 900MHz for most SNES
-games, and at 1200MHz for SuperFX, SA-1, and CX4 games.
+## Which source is in which app version
 
-Special chips supported: DSP-1, DSP-2, CX4, SuperFX, SA-1, S-DD1, MSU1
+Every binary we ship is built from a tag of this repository.
 
-MSU1 support may have performance issues with runahead and/or state rewinding.
+| Tag | Upstream commit it is based on | Used in |
+| --- | --- | --- |
+| `gamuroid-snes-1` | [`642d1d1`](https://github.com/libretro/supafaust/commit/642d1d1b6684aa7e306a02a89885f3f5456a5157) | Gamuroid for Android, the first version with Supafaust |
 
-SPC playback is supported, to an extent.
+The core's version text ends with the short commit hash it was built from.
 
-Save states are not currently compatible across different architectures
-(e.g. 32-bit ARM vs 64-bit ARM).
+## What is different from upstream
 
-Save states are not currently sanitized properly on load, so don't load
-save states from untrusted sources.
+Changed on 2026-12-13, marked `GAMUROID_SNES_v1` in the code. To see the exact changes:
+`git diff 642d1d1 gamuroid-snes-1`.
 
-Core option changes take effect upon game load.
+| File | Change | Why |
+| --- | --- | --- |
+| `libretro.cpp` | `retro_init()` works again after `retro_deinit()` | The app keeps the library loaded, so a second game in one session stopped on an assertion |
+| `libretro.cpp` | Loading a game, saving a state and loading a state catch every C++ exception, log it and return `false` | A frontend cannot catch an exception from a C function, so the whole app would close |
+| `libretro.cpp` | A save state smaller than the core's own state size is refused | It would be read past its end |
+| `mednafen/mthreading/MThreading_POSIX.cpp` | The timed wait uses `pthread_cond_timedwait()` on a monotonic clock below API 28 | The function used upstream exists only from Android 9; the app supports Android 7 |
+| `gamuroid/build_android.sh` | New | Builds the binary we ship |
+| `README.md` | New. The original text is in [README.upstream.md](README.upstream.md) | |
 
-Setting "supafaust_frame_begin_vblank" to "disabled" will improve performance
-but also increase input lag on most games.
+## Build
 
-Setting "supafaust_thread_affinity_emu" to "0x3" and
-"supafaust_thread_affinity_ppu" to "0xc" may give better performance on a
-quad-core CPU.
+Needs the Android NDK r27 (27.0.12077973) on macOS or Linux.
 
-Setting "supafaust_renderer" to "st", to disable multithreaded PPU rendering,
-may improve performance on systems with only a single CPU with a single core.
+```bash
+git clone https://github.com/dmnhat97/gamuroid-supafaust.git
+cd gamuroid-supafaust
+git checkout gamuroid-snes-1
+ANDROID_NDK_HOME=/path/to/ndk/27.0.12077973 bash gamuroid/build_android.sh
+```
+
+The result is `out/libmednafen_supafaust_libretro_android.so`: arm64-v8a, Android 7.0 (API 24) or newer, with 16 KB
+page alignment. The script checks the alignment and that the changes above are in the binary.
+
+## Good to know
+
+- Files: `.sfc`, `.smc`, `.swc`, `.fig`.
+- Special chips listed by upstream: DSP-1, DSP-2, CX4, SuperFX, SA-1, S-DD1, MSU1. Games that need another chip may not
+  run.
+- The core pins its two threads to CPU 0 and 1 by default, which are the slow cores of most phones. Gamuroid sets
+  `supafaust_thread_affinity_emu` and `supafaust_thread_affinity_ppu` to `0x0`, which leaves this to Android.
+- Save states of other SNES cores (Snes9x, bsnes) cannot be loaded. In-game saves (`.srm`) are plain cartridge RAM.
+
+## License
+
+Supafaust is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public
+License, version 2**, or (where a file's own notice says so) any later version. The changes made here are under the
+same terms, version 2 or later. The full text is in [COPYING](COPYING), and each source file keeps its original
+copyright notice.
+
+It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+Copyright (C) Mednafen Team and the libretro contributors. Changes: copyright (C) 2026 dmnhat97.

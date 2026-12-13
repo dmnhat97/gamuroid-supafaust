@@ -1,3 +1,6 @@
+/* Modified by dmnhat97 for Gamuroid, 2026-12-13 (GAMUROID_SNES_v1): the core can be initialised again in one process;
+** no C++ exception leaves a retro_* function; a short save state is refused.
+** See README.md, "What is different from upstream". */
 #include <mednafen/mednafen.h>
 #include <mednafen/string/string.h>
 #include <mednafen/MemoryStream.h>
@@ -255,7 +258,8 @@ static void check_variables(bool loaded)
 
 MDFN_COLD RETRO_API void retro_init(void)
 {
- assert(!Initialized);
+ // GAMUROID_SNES_v1: the app keeps the library loaded between games (RTLD_NODELETE), so init runs again after deinit.
+ assert(Initialized != 1);
  //
  MDFNI_Initialize();
 
@@ -295,7 +299,7 @@ MDFN_COLD RETRO_API void retro_deinit(void)
  //
  libretro_supports_bitmasks = false;
  //
- Initialized = -1;
+ Initialized = 0;
 }
 
 RETRO_API unsigned retro_api_version(void)
@@ -480,21 +484,62 @@ RETRO_API size_t retro_serialize_size(void)
  return SaveStateSize;
 }
 
+// GAMUROID_SNES_v1: no exception may leave a retro_* function; the frontend cannot catch it.
+static void log_failure(const char* what, const char* reason)
+{
+ if(cb.log)
+  cb.log(RETRO_LOG_ERROR, "GAMUROID_SNES_v1 %s failed: %s\n", what, reason);
+}
+
 RETRO_API bool retro_serialize(void* data, size_t size)
 {
- ExtMemStream ssms(data, size);
- MDFNSS_SaveSM(&ssms, true);
- return true;
+ try
+ {
+  ExtMemStream ssms(data, size);
+  MDFNSS_SaveSM(&ssms, true);
+  return true;
+ }
+ catch(const std::exception& e) { log_failure("save state", e.what()); }
+ catch(...) { log_failure("save state", "unknown"); }
+ return false;
 }
 
 RETRO_API bool retro_unserialize(const void* data, size_t size)
 {
- ExtMemStream ssms(data, size);
- MDFNSS_LoadSM(&ssms, true);
- return true;
+ // A short file would be read past its end into a half-loaded machine.
+ if(!cgi || size < SaveStateSize)
+ {
+  log_failure("load state", "wrong size");
+  return false;
+ }
+ try
+ {
+  ExtMemStream ssms(data, size);
+  MDFNSS_LoadSM(&ssms, true);
+  return true;
+ }
+ catch(const std::exception& e) { log_failure("load state", e.what()); }
+ catch(...) { log_failure("load state", "unknown"); }
+ return false;
 }
 
+static bool LoadGameReal(const retro_game_info* game);
+
 MDFN_COLD RETRO_API bool retro_load_game(const retro_game_info* game)
+{
+ if(!game || !game->data)
+  return false;
+ try
+ {
+  return LoadGameReal(game);
+ }
+ catch(const std::exception& e) { log_failure("load game", e.what()); }
+ catch(...) { log_failure("load game", "unknown"); }
+ Cleanup();
+ return false;
+}
+
+static MDFN_COLD bool LoadGameReal(const retro_game_info* game)
 {
  assert(game);
  assert(game->data);
