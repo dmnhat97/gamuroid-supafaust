@@ -8,6 +8,8 @@
 #include <mednafen/FileStream.h>
 #include <mednafen/MThreading.h>
 
+#include <cctype>
+#include <exception>
 #include "libretro.h"
 
 using namespace Mednafen;
@@ -102,6 +104,9 @@ static MDFN_COLD void Cleanup(void)
   //
   affinity_save = 0;
  }
+
+ Cheats.clear();
+ CheatsChanged = false;
 }
 
 //
@@ -443,6 +448,75 @@ static NO_INLINE void DoFrame(MDFN_Surface* s)
  }
 }
 
+static std::string TrimCheatToken(const std::string& token)
+{
+ size_t start = 0;
+ while(start < token.size() && std::isspace(static_cast<unsigned char>(token[start])))
+  start++;
+ size_t end = token.size();
+ while(end > start && std::isspace(static_cast<unsigned char>(token[end - 1])))
+  end--;
+ return token.substr(start, end - start);
+}
+
+static bool TryApplyCheatToken(const std::string& token, MemoryPatch& mp, bool allowWhitespaceSplit)
+{
+ const std::string trimmed = TrimCheatToken(token);
+ if(trimmed.empty())
+  return true;
+
+ for(auto const& cfie : cgi->CheatInfo.CheatFormatInfo)
+ {
+  try
+  {
+   const bool partial = cfie.DecodeCheat(trimmed, &mp);
+   if(!partial)
+   {
+    MDFNI_AddCheat(mp);
+    mp = MemoryPatch();
+   }
+   return true;
+  }
+  catch(const std::exception&)
+  {
+   // Format mismatch (e.g. PAR tested against DecodeGG) or malformed code: try remaining formats.
+  }
+  catch(...)
+  {
+  }
+ }
+
+ if(allowWhitespaceSplit)
+ {
+  bool anyApplied = false;
+  bool splitFound = false;
+  size_t pos = 0;
+  while(pos < trimmed.size())
+  {
+   while(pos < trimmed.size() && std::isspace(static_cast<unsigned char>(trimmed[pos])))
+    pos++;
+   if(pos >= trimmed.size())
+    break;
+   size_t next = pos;
+   while(next < trimmed.size() && !std::isspace(static_cast<unsigned char>(trimmed[next])))
+    next++;
+   if(pos > 0 || next < trimmed.size())
+    splitFound = true;
+   if(TryApplyCheatToken(trimmed.substr(pos, next - pos), mp, false))
+    anyApplied = true;
+   pos = next;
+  }
+  if(splitFound)
+   return anyApplied;
+ }
+
+ // Discard incomplete multipart patch if an invalid code broke the chain.
+ mp = MemoryPatch();
+ if(cb.log)
+  cb.log(RETRO_LOG_WARN, "GAMUROID_SNES_v2 ignored malformed cheat code (%zu chars)\n", trimmed.size());
+ return false;
+}
+
 RETRO_API void retro_run(void)
 {
  if(MDFN_UNLIKELY(CheatsChanged))
@@ -453,16 +527,24 @@ RETRO_API void retro_run(void)
 
   for(size_t i = 0; i < Cheats.size(); i++)
   {
-   for(auto const& cfie : cgi->CheatInfo.CheatFormatInfo)
+   const std::string& raw = Cheats[i];
+   if(raw.empty())
+    continue;
+
+   // CheatApplier joins multiline codes with '\n' and users also paste '+' or ',' separated chains.
+   // Keep spaces and ';' intact first because Mednafen's DecodeGG/DecodePAR accept them mid-code.
+   size_t start = 0;
+   while(start <= raw.size())
    {
-     if(!cfie.DecodeCheat(Cheats[i], &mp))
-     {
-      MDFNI_AddCheat(mp);
-      //
-      mp = MemoryPatch();
-     }
+    size_t sep = raw.find_first_of("\n\r+,", start);
+    if(sep == std::string::npos)
+     sep = raw.size();
+    TryApplyCheatToken(raw.substr(start, sep - start), mp, true);
+    if(sep >= raw.size())
      break;
+    start = sep + 1;
    }
+   mp = MemoryPatch();
   }
 
   CheatsChanged = false;
@@ -868,7 +950,7 @@ MDFN_COLD RETRO_API void retro_cheat_set(unsigned index, bool enabled, const cha
  if(index >= Cheats.size())
   Cheats.resize(index + 1);
  //
- if(!enabled)
+ if(!enabled || !code || !*code)
   Cheats[index] = "";
  else
   Cheats[index] = code;
