@@ -17,19 +17,21 @@ Every binary we ship is built from a tag of this repository.
 | Tag | Upstream commit it is based on | Used in |
 | --- | --- | --- |
 | `gamuroid-snes-1` | [`642d1d1`](https://github.com/libretro/supafaust/commit/642d1d1b6684aa7e306a02a89885f3f5456a5157) | Gamuroid for Android, the first version with Supafaust |
+| `gamuroid-snes-2` | [`642d1d1`](https://github.com/libretro/supafaust/commit/642d1d1b6684aa7e306a02a89885f3f5456a5157) | Gamuroid for Android, fixes Supafaust SNES cheat `SIGABRT` crash (`GAMUROID_SNES_v2`) |
 
 The core's version text ends with the short commit hash it was built from.
 
 ## What is different from upstream
 
-Changed on 2026-12-13, marked `GAMUROID_SNES_v1` in the code. To see the exact changes:
-`git diff 642d1d1 gamuroid-snes-1`.
+Changed on 2026-12-13, marked `GAMUROID_SNES_v1` in the code, and updated on 2026-12-14 (`GAMUROID_SNES_v2`). To see the exact changes:
+`git diff 642d1d1 gamuroid-snes-2`.
 
 | File | Change | Why |
 | --- | --- | --- |
 | `libretro.cpp` | `retro_init()` works again after `retro_deinit()` | The app keeps the library loaded, so a second game in one session stopped on an assertion |
 | `libretro.cpp` | Loading a game, saving a state and loading a state catch every C++ exception, log it and return `false` | A frontend cannot catch an exception from a C function, so the whole app would close |
 | `libretro.cpp` | A save state smaller than the core's own state size is refused | It would be read past its end |
+| `libretro.cpp` | `retro_run()` / `retro_cheat_set()` / `Cleanup()` catch exceptions per token, split multi-line/`+`/`,` cheat blocks, try all decoders before discarding malformed entries, and clear cheat state on unload | Entering a Game Genie, PAR, multi-line, or typo cheat previously let `Mednafen::MDFN_Error` escape `extern "C" retro_run()` and abort the process (`SIGABRT`) |
 | `mednafen/mthreading/MThreading_POSIX.cpp` | The timed wait uses `pthread_cond_timedwait()` on a monotonic clock below API 28 | The function used upstream exists only from Android 9; the app supports Android 7 |
 | `gamuroid/build_android.sh` | New | Builds the binary we ship |
 | `README.md` | New. The original text is in [README.upstream.md](README.upstream.md) | |
@@ -41,7 +43,7 @@ Needs the Android NDK r27 (27.0.12077973) on macOS or Linux.
 ```bash
 git clone https://github.com/dmnhat97/gamuroid-supafaust.git
 cd gamuroid-supafaust
-git checkout gamuroid-snes-1
+git checkout gamuroid-snes-2
 ANDROID_NDK_HOME=/path/to/ndk/27.0.12077973 bash gamuroid/build_android.sh
 ```
 

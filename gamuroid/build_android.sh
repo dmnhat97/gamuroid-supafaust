@@ -32,6 +32,7 @@ ID="$(sed -n 's/.*Build ID: //p' <<<"$NOTES" | head -1)"
 LOADS="$("$BIN/llvm-readelf" -lW "$OUT/$NAME" | grep ' LOAD ')"
 if grep -qv '0x4000$' <<<"$LOADS"; then echo "ERROR: a LOAD segment is not 16 KB aligned" >&2; exit 1; fi
 LC_ALL=C grep -qaF 'GAMUROID_SNES_v1 %s failed' "$OUT/$NAME" || { echo "ERROR: the patch is not in the binary" >&2; exit 1; }
+LC_ALL=C grep -qaF 'GAMUROID_SNES_v2 ignored malformed cheat code' "$OUT/$NAME" || { echo "ERROR: cheat patch is not in the binary" >&2; exit 1; }
 cp "$UNSTRIPPED" "$OUT/$NAME.$ID.unstripped"
 echo "BuildId $ID"
 echo "Built   $OUT/$NAME"
